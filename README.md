@@ -162,6 +162,8 @@ Point any MCP-compatible tool (Claude Code, Cursor, Windsurf, Gemini CLI) at `ag
 }
 ```
 
+The server speaks MCP protocol versions `2025-11-25`, `2025-06-18`, and `2024-11-05`. It answers `initialize` with the version the client asked for when it is one of these, and with `2025-11-25` otherwise.
+
 Generated files carry a marker:
 
 ```html
