@@ -8,7 +8,7 @@
 
 ### Changed
 
-- `watch` ignores `backups`, `inbox`, and `state` by path segment, so `docs/statement.md` is no longer skipped by a substring match and `state\handoff.md` is skipped on Windows.
+- `watch` ignores `backups`, `inbox`, and `state` by path segment instead of by substring, so a source such as `inbox-notes.md` is no longer skipped, and `state\handoff.md` is skipped on Windows too.
 
 ## 0.4.1
 
