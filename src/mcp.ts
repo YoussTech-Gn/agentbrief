@@ -25,6 +25,25 @@ export interface JsonRpcResponse {
   error?: { code: number; message: string };
 }
 
+/**
+ * MCP protocol versions this server speaks, newest first. 2025-03-26 is left
+ * out on purpose: it requires servers to accept JSON-RPC batches, and this
+ * server reads one message per line.
+ */
+export const SUPPORTED_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2024-11-05"] as const;
+
+/**
+ * Version negotiation from the MCP lifecycle spec: answer with the version the
+ * client asked for when we support it, otherwise with our latest. The client
+ * then decides whether it can continue.
+ */
+export function negotiateProtocolVersion(requested: unknown): string {
+  if (typeof requested === "string" && (SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(requested)) {
+    return requested;
+  }
+  return SUPPORTED_PROTOCOL_VERSIONS[0];
+}
+
 const TOOLS = [
   {
     name: "get_brief",
@@ -107,7 +126,7 @@ export async function handleMcpRequest(
         jsonrpc: "2.0",
         id,
         result: {
-          protocolVersion: "2024-11-05",
+          protocolVersion: negotiateProtocolVersion(req.params?.["protocolVersion"]),
           capabilities: { tools: {} },
           serverInfo: { name: "agentbrief", version: ctx.version },
         },

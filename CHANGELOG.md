@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1
+
+### Fixed
+
+- `eval` ignored `chars_per_token` and divided by 4. With `chars_per_token = 3`, the two arms were measured with different rules: the task alone at 4 characters per token, the brief arm as the generated file at 3 plus the task at 4. Both arms are now the length of the prompt they record divided by `chars_per_token`, and a project with no `brief.toml` uses the default 4.
+- The MCP server always answered `initialize` with protocol version `2024-11-05`, whatever the client asked for. It now returns the client's version when it supports it (`2025-11-25`, `2025-06-18`, `2024-11-05`) and its latest otherwise. `2025-03-26` is not offered because it requires JSON-RPC batches, which this server does not read.
+
 ## 0.4.0
 
 The README quick start now works on a TypeScript repository, and `check` stops blocking commits over text that is not a real problem.

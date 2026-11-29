@@ -7,7 +7,7 @@ It writes one JSON file with the same task recorded twice:
 - `without_brief` is the task alone.
 - `with_brief` is the task plus the compiled project brief (the `AGENTS.md` body when that target is on).
 
-Both arms set `model_output` to `null`. Token counts are the same character estimate `agentbrief check` uses (`characters / chars_per_token`, default 4), not a tokenizer.
+Both arms set `model_output` to `null`. Each arm's `tokens_estimate` is the length of that arm's `prompt` divided by `chars_per_token` from `brief.toml` (project over global, default 4), rounded up. That is the same character estimate `agentbrief check` uses, not a tokenizer. A project with no `brief.toml` uses the default.
 
 ## Run it
 
