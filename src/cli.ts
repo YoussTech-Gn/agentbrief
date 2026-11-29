@@ -11,6 +11,17 @@ import { captureEdits } from "./capture.js";
 import { checkBrief } from "./check.js";
 import { compileBrief } from "./compile.js";
 import { evalBrief } from "./eval.js";
+import {
+  checkHandoff,
+  formatForHuman,
+  initHandoff,
+  readHandoff,
+  SECTIONS,
+  viewToJson,
+  writeHandoff,
+  type Sections,
+} from "./handoff.js";
+import { parseFrontMatter } from "./frontmatter.js";
 import { installHook, uninstallHook, writeCiWorkflow, type HookMode } from "./hook.js";
 import { initBrief } from "./init.js";
 import { serveMcp } from "./mcp.js";
@@ -40,6 +51,12 @@ Usage
   agentbrief review [--accept <id|all>] [--reject <id>] [--reason <text>]
   agentbrief watch
   agentbrief eval [--task <file>]
+  agentbrief handoff init
+  agentbrief handoff show [--json]
+  agentbrief handoff save --expected-revision <n> [--tool <name>] [--session <id>] [--status in_progress|blocked|done]
+                          [--task <text>] [--goal <text>] [--decisions <text>] [--tried <text>] [--next <text>]
+                          [--questions <text>] [--body-file <markdown with ## sections>]
+  agentbrief handoff check
 
 The personal layer lives in ~/.brief (override with BRIEF_HOME). The project layer lives in .brief/.
 Generated files are marked with brief:generated. Hand-written text outside those markers is kept.
@@ -77,6 +94,16 @@ async function main(): Promise<void> {
       task: { type: "string" },
       mode: { type: "string" },
       "include-outside": { type: "boolean", default: false },
+      json: { type: "boolean", default: false },
+      "expected-revision": { type: "string" },
+      tool: { type: "string" },
+      session: { type: "string" },
+      status: { type: "string" },
+      goal: { type: "string" },
+      decisions: { type: "string" },
+      tried: { type: "string" },
+      next: { type: "string" },
+      questions: { type: "string" },
     },
   });
 
@@ -258,6 +285,58 @@ async function main(): Promise<void> {
       console.log("No model was called. See evals/README.md.");
       return;
     }
+    case "handoff": {
+      const sub = positionals[1] ?? "show";
+      const opts = { cwd, briefHome: home };
+      if (sub === "init") {
+        const result = await initHandoff(opts);
+        for (const file of result.created) console.log(`created  ${file}`);
+        for (const message of result.messages) console.log(message);
+        return;
+      }
+      if (sub === "show") {
+        const view = await readHandoff(opts);
+        console.log(values.json ? JSON.stringify(viewToJson(view), null, 2) : formatForHuman(view));
+        if (!view.enabled || view.error) process.exitCode = 1;
+        return;
+      }
+      if (sub === "check") {
+        const result = await checkHandoff(opts);
+        for (const error of result.errors) console.log(`error    ${error}`);
+        for (const warning of result.warnings) console.log(`warning  ${warning}`);
+        console.log(`${result.errors.length} error(s), ${result.warnings.length} warning(s)`);
+        if (result.errors.length > 0) process.exitCode = 1;
+        return;
+      }
+      if (sub === "save") {
+        const raw = values["expected-revision"];
+        if (raw === undefined || !/^\d+$/.test(raw)) {
+          throw new Error("handoff save needs --expected-revision <n>: the revision `agentbrief handoff show` printed, or 0 for the first save.");
+        }
+        const sections: Partial<Sections> = values["body-file"] ? await sectionsFromFile(values["body-file"]) : {};
+        const flags: Record<keyof Sections, string | undefined> = {
+          goal: values.goal,
+          decisions: values.decisions,
+          tried: values.tried,
+          next: values.next,
+          questions: values.questions,
+        };
+        for (const { key } of SECTIONS) if (flags[key] !== undefined) sections[key] = flags[key];
+        const result = await writeHandoff({
+          ...opts,
+          expectedRevision: Number(raw),
+          fromTool: values.tool,
+          fromSession: values.session,
+          status: values.status,
+          task: values.task,
+          sections,
+        });
+        console.log(`saved    ${result.path} revision ${result.revision} (${result.bytes} bytes)`);
+        if (result.redacted > 0) console.log(`redacted ${result.redacted} value(s) that looked like secrets (${result.redactedKinds.join(", ")})`);
+        return;
+      }
+      throw new Error(`Unknown handoff subcommand "${sub}". Use init, show, save, or check.`);
+    }
     default:
       throw new Error(`Unknown command "${command}".\n\n${HELP}`);
   }
@@ -277,6 +356,24 @@ function stageProjectFiles(cwd: string, report: CompileReport): string[] {
   if (existsSync(path.join(cwd, manifest))) files.push(toPosix(manifest));
   execFileSync("git", ["add", "--", ...files], { cwd, stdio: ["ignore", "ignore", "inherit"] });
   return files;
+}
+
+/** Read `## Goal`, `## Next step`, … sections from a markdown file. Front matter in it is ignored. */
+async function sectionsFromFile(file: string): Promise<Partial<Sections>> {
+  const text = await readText(file);
+  if (text === null) throw new Error(`Could not read ${file}.`);
+  const { body } = parseFrontMatter(text);
+  const out: Partial<Sections> = {};
+  for (const part of body.replace(/\r\n/g, "\n").split(/^## +/m).slice(1)) {
+    const newline = part.indexOf("\n");
+    const heading = (newline === -1 ? part : part.slice(0, newline)).trim().toLowerCase();
+    const known = SECTIONS.find((s) => s.heading.toLowerCase() === heading);
+    if (known) out[known.key] = newline === -1 ? "" : part.slice(newline + 1).trim();
+  }
+  if (Object.keys(out).length === 0) {
+    throw new Error(`${file} has none of the handoff sections (${SECTIONS.map((s) => `## ${s.heading}`).join(", ")}).`);
+  }
+  return out;
 }
 
 function parseVariant(value: string | undefined): Variant | undefined {

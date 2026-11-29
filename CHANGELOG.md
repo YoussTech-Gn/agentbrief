@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0
+
+### Added
+
+- Session handoff, off by default. `agentbrief handoff init | show [--json] | save | check` and the MCP tools `get_handoff` and `write_handoff` keep one notes file, `.brief/state/handoff.md`, that the next agent session reads to resume. Git facts are read from git each time, saves are guarded by `expected_revision` and a lock, oversized saves are refused, and secrets are redacted. With handoff off, generated files are unchanged byte for byte.
+
+### Changed
+
+- `watch` ignores `backups`, `inbox`, and `state` by path segment instead of by substring, so a source such as `inbox-notes.md` is no longer skipped, and `state\handoff.md` is skipped on Windows too.
+
 ## 0.4.1
 
 ### Fixed

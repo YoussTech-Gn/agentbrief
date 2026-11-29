@@ -120,12 +120,13 @@ Global tool files never include the project layer. Project files are selected li
 | `agentbrief check` | Exit 1 when a generated file is missing, stale, or hand-edited, or when a declared command, path, package manager, or framework does not match the repo. Budget and overlap problems are warnings unless you pass `--strict`. |
 | `agentbrief capture` | Inspect compiled files for edits made by hand or by tool memory (e.g. Claude auto-memory, Gemini `/memory add`) and turn added lines into pending inbox proposals. Pass `--include-outside` to also capture text outside markers. |
 | `agentbrief hook` | `agentbrief hook install [--mode check|compile]` installs an idempotent git `pre-commit` hook that fails the commit when the command fails. It follows `core.hooksPath` (husky) and works in worktrees. Compile mode runs `agentbrief compile --project --stage`, which `git add`s the files it regenerated. `agentbrief hook uninstall` removes it; `agentbrief hook ci` writes `.github/workflows/agentbrief.yml`, pinned to the installed version. |
-| `agentbrief mcp` | Start a zero-dependency stdio MCP server exposing `get_brief`, `get_rules_for_path`, `propose_rule`, `list_proposals`, and `check_brief` to MCP-compatible coding agents. |
+| `agentbrief mcp` | Start a zero-dependency stdio MCP server exposing `get_brief`, `get_rules_for_path`, `propose_rule`, `list_proposals`, and `check_brief` to MCP-compatible coding agents, plus `get_handoff` and `write_handoff` when [handoff](#session-handoff) is on. |
 | `agentbrief propose` | Append a suggestion to the inbox. Does not edit the source. |
 | `agentbrief review` | Accept or reject pending suggestions. `--accept <id>`, `--accept all`, `--reject <id>`. In a terminal with no flags, it asks one at a time. |
 | `agentbrief sync` | Commit the personal layer and, if it has a remote, pull with rebase and push. `--remote <url>` sets `origin`. |
 | `agentbrief watch` | Recompile when a source file changes. |
 | `agentbrief eval` | Write a with-brief / without-brief prompt pair. Does not call a model. See [evals/README.md](evals/README.md). |
+| `agentbrief handoff` | Off unless you turn it on. Session notes one agent leaves for the next in `.brief/state/handoff.md`. `init` turns it on, `show [--json]` prints the notes plus git as it is now, `save --expected-revision <n>` updates them, `check` validates the file. See [Session handoff](#session-handoff). |
 
 ### Path-scoped rules (`applies_to`)
 
@@ -175,6 +176,26 @@ Generated files carry a marker:
 Text outside the marker is yours. agentbrief will not delete it. The first time agentbrief sees a file it did not generate, it copies the original into `.brief/backups/` (or `~/.brief/backups/` for a global file) and leaves that text below the generated block. If you edit inside the marker, `agentbrief compile` refuses to overwrite it until you pass `--force`, which writes a backup first.
 
 Commit the project files agentbrief writes. The tools read those files, not `.brief/`. The personal layer stays in `~/.brief` and moves between machines with `agentbrief sync`.
+
+### Session handoff
+
+When a session stops (a usage limit, a crash, or you switch from Claude Code to Codex), the next session starts blind. Handoff gives it one small notes file: the goal, decisions with why, what was tried and failed, the next step, and open questions.
+
+```bash
+agentbrief handoff init      # adds [handoff] enabled = true, creates .brief/state/ (git-ignored)
+agentbrief compile           # generated files now tell agents to read and update the notes
+agentbrief handoff show      # the notes, plus branch, HEAD, and changed files read from git now
+agentbrief handoff save --expected-revision 3 --tool codex --next "Write the 429 test"
+```
+
+The MCP server adds `get_handoff` and `write_handoff` when handoff is on.
+
+- **Opt-in.** With `[handoff]` absent or `enabled = false`, generated files are byte-for-byte what they were, so `check` keeps passing after an upgrade.
+- **Git is read, not remembered.** Branch, HEAD, and changed files come from git each time the notes are read. The branch and HEAD stored at save time are only used to show drift ("HEAD moved 2 commits since the notes were saved").
+- **No lost writes.** Every save passes the revision it read. Saves take a lock (`.brief/state/handoff.lock`), re-read, and write atomically. If someone saved in between, nothing is written and the error names the current revision. A lock left by a dead process, or older than 30 seconds, is removed.
+- **Notes, not orders.** `get_handoff` wraps the file in `<handoff-data>` as data from an earlier session, so an agent treats it as something to verify.
+- **Small and clean.** Saves over `[handoff] max_bytes` (default 8192) are refused. Known secret shapes (API keys, tokens, private keys, `password=…`, credentials in URLs) are replaced with `[REDACTED:kind]` before the file is written.
+- **Local.** `.brief/state/.gitignore` contains `*`, so your own `.gitignore` is not edited. If git already tracks the file, agentbrief warns and leaves it to you.
 
 ## Target matrix
 
