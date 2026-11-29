@@ -3,6 +3,7 @@ import { unlink } from "node:fs/promises";
 import path from "node:path";
 import { applyProfile, budgetFor } from "./config.js";
 import { detectProject } from "./detect.js";
+import { HANDOFF_INSTRUCTION } from "./handoff.js";
 import { isGlobalStack, loadLayers, type LayerSet } from "./layers.js";
 import { assemble, hashInner, parseRegion, PRESERVED_NOTE, renderBlock } from "./markers.js";
 import { renderBrief, applyVariant } from "./render.js";
@@ -139,7 +140,7 @@ export async function planCompilation(options: CompileOptions): Promise<Plan> {
         `Detected a ${id} project, but ~/.brief/stacks/${id}.md does not exist, so no ${id} rules were added. Run \`agentbrief init --global\` to create it.`,
       );
     }
-    const inner = renderBrief({
+    const rendered = renderBrief({
       variant: config.variant,
       composition: config.composition,
       scope,
@@ -147,6 +148,8 @@ export async function planCompilation(options: CompileOptions): Promise<Plan> {
       stacks: stackDocs,
       project: scope === "project" ? layers.project : [],
     });
+    // Only when handoff is on: with it off, the bytes stay exactly as before.
+    const inner = scope === "project" && config.handoffEnabled ? `${rendered}\n\n${HANDOFF_INSTRUCTION}` : rendered;
     for (const spec of TARGETS) {
       if (!config.targets[spec.id]) continue;
       const absPath = await outputPath(options, spec, scope);

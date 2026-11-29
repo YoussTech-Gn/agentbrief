@@ -21,6 +21,8 @@ export function baseConfig(): BriefConfig {
     budgetShort: 1500,
     charsPerToken: 4,
     budgetByTarget: {},
+    handoffEnabled: false,
+    handoffMaxBytes: 8192,
   };
 }
 
@@ -84,6 +86,14 @@ export function configFromToml(toml: Toml): Partial<BriefConfig> & { stacksSpeci
     }
     partial.budgetByTarget = byTarget;
   }
+
+  const handoff = tomlGet(toml, "handoff");
+  if (isTable(handoff)) {
+    if (typeof handoff["enabled"] === "boolean") partial.handoffEnabled = handoff["enabled"];
+    if (typeof handoff["max_bytes"] === "number") {
+      partial.handoffMaxBytes = Math.min(65536, Math.max(1024, Math.floor(handoff["max_bytes"])));
+    }
+  }
   return partial;
 }
 
@@ -108,6 +118,8 @@ export function mergeConfig(global: Partial<BriefConfig>, project: Partial<Brief
     charsPerToken: project.charsPerToken ?? global.charsPerToken ?? base.charsPerToken,
     budgetByTarget: { ...global.budgetByTarget, ...project.budgetByTarget },
     remote: global.remote,
+    handoffEnabled: project.handoffEnabled ?? global.handoffEnabled ?? base.handoffEnabled,
+    handoffMaxBytes: project.handoffMaxBytes ?? global.handoffMaxBytes ?? base.handoffMaxBytes,
   };
 }
 

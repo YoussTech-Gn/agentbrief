@@ -52,6 +52,10 @@ export interface BriefConfig {
   charsPerToken: number;
   budgetByTarget: Partial<Record<TargetId, { full?: number; short?: number }>>;
   remote?: string;
+  /** `[handoff] enabled`. Off unless a brief.toml turns it on. */
+  handoffEnabled: boolean;
+  /** `[handoff] max_bytes`, clamped to 1024..65536. */
+  handoffMaxBytes: number;
 }
 
 export interface CompileOptions {
