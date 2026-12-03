@@ -15,6 +15,8 @@
 
 ### Fixed
 
+- `handoff init` gave a goal written in Arabic (or any non-Latin script) the task id `note`. It now uses `task-<date>`.
+- `write_handoff` and `handoff check` now warn when the status is `done` but plan steps are still unticked. Found in a first real Claude Code run.
 - Handoff git facts: a repository with no commits yet, and a first changed file that was modified (not new), were reported wrongly.
 - `eval` estimated tokens with a fixed `/ 4`. It now uses `chars_per_token`, like `check`.
 

@@ -68,6 +68,8 @@ export interface WriteResult {
   status: string;
   file: string;
   redactions: number;
+  /** Things the writer should fix, such as a finished handoff with open plan steps. */
+  warnings: string[];
 }
 
 export interface GitFacts {
@@ -114,7 +116,8 @@ export async function initHandoff(cwd: string, goal: string, tool = "unknown"): 
   if (existing !== null) {
     throw new Error(`${handoffPath(cwd)} already exists. Run \`agentbrief handoff archive\` first, or update it with write_handoff.`);
   }
-  const taskId = slug(clean, 40) || "task";
+  // slug() drops non-ASCII, so an Arabic goal would otherwise become "note".
+  const taskId = /[a-z0-9]/i.test(clean) ? slug(clean, 40) : `task-${stamp().slice(0, 13).toLowerCase()}`;
   return save(cwd, emptyDoc(taskId), { goal: clean }, { status: "in_progress", tool });
 }
 
@@ -245,6 +248,9 @@ export async function checkHandoff(cwd: string): Promise<HandoffProblem[]> {
   if (redact(text).count > 0) problems.push({ level: "error", message: "The handoff contains something that looks like a secret." });
   if (Buffer.byteLength(text) > MAX_BYTES) problems.push({ level: "warning", message: `The handoff is over ${MAX_BYTES} bytes. A new session reads all of it.` });
   if (!doc.sections.goal) problems.push({ level: "error", message: "Goal is empty." });
+  for (const message of consistencyWarnings(doc)) {
+    if (message.startsWith("Status is done")) problems.push({ level: "warning", message });
+  }
   if (doc.data.status === "in_progress" || doc.data.status === "ready_for_handoff") {
     const next = doc.sections.next_step;
     if (!next) problems.push({ level: "warning", message: "Next step is empty, so the next session has nowhere to start." });
@@ -324,7 +330,20 @@ async function save(
   }
   const file = handoffPath(cwd);
   await writeText(file, text);
-  return { revision: doc.data.revision, status: doc.data.status, file, redactions };
+  return { revision: doc.data.revision, status: doc.data.status, file, redactions, warnings: consistencyWarnings(doc) };
+}
+
+/** The doc says one thing in two places; flag when they disagree. */
+function consistencyWarnings(doc: HandoffDoc): string[] {
+  const out: string[] = [];
+  const open = doc.sections.plan.split("\n").filter((line) => /^\s*-\s*\[ \]/.test(line)).length;
+  if (doc.data.status === "done" && open > 0) {
+    out.push(`Status is done but ${open} plan step(s) are not ticked. Call mark_step_done for each finished step, or set the status to in_progress.`);
+  }
+  if ((doc.data.status === "in_progress" || doc.data.status === "ready_for_handoff") && !doc.sections.next_step) {
+    out.push("Next step is empty, so the next session has nowhere to start.");
+  }
+  return out;
 }
 
 function planText(steps: string[], clean: (value: string) => string): string {

@@ -132,3 +132,21 @@ test("eval token estimate follows chars_per_token", async () => {
     await ws.cleanup();
   }
 });
+
+test("an Arabic goal gets a usable task id, and a done handoff with open steps is flagged", async () => {
+  const ws = await makeWorkspace();
+  try {
+    await initHandoff(ws.cwd, "ابنِ صفحة تسجيل دخول بسيطة");
+    const doc = await readHandoff(ws.cwd);
+    assert.match(doc.data.taskId, /^task-\d{8}t\d{4}$/);
+    const result = await writeHandoff(ws.cwd, { sections: { plan: ["one", "two"] }, status: "done" });
+    assert.match(result.warnings[0], /2 plan step/);
+    assert.ok((await checkHandoff(ws.cwd)).some((p) => /not ticked/.test(p.message)));
+    await markStepDone(ws.cwd, 1);
+    const last = await markStepDone(ws.cwd, 2);
+    assert.equal(last.remaining, 0);
+    assert.ok(!(await checkHandoff(ws.cwd)).some((p) => /not ticked/.test(p.message)));
+  } finally {
+    await ws.cleanup();
+  }
+});
