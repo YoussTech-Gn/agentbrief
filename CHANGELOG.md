@@ -4,6 +4,8 @@
 
 ### Added
 
+- `agentbrief handoff write` (markdown sections from stdin or `--file`) and `handoff step <n>`, so a tool without MCP can still update the handoff. `agentbrief mcp-config` writes the MCP entry for Claude Code, Cursor and Gemini CLI, and prints the Codex command.
+- When a project has a handoff, the generated project files include a short Handoff rule (read it first, update it after each step).
 - `agentbrief handoff init|show|check|archive` and MCP tools `get_handoff`, `write_handoff`, `mark_step_done`. The handoff is one Markdown file in `.brief/state/` with flat front matter; git facts are computed when it is shown, secrets are redacted on write, and a stale `expected_revision` is refused.
 - MCP resources `brief://project` and `brief://handoff`.
 - `agentbrief agent-hooks install|uninstall`: Claude Code `SessionStart` and `Stop` hooks for the handoff. Merged into existing settings, idempotent, and a no-op in a project with no handoff.

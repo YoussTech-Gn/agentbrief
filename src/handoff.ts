@@ -172,6 +172,42 @@ export async function writeHandoff(cwd: string, input: WriteInput): Promise<Writ
   return save(cwd, doc, input.sections ?? {}, { status: input.status, tool: input.tool });
 }
 
+/**
+ * Read sections from the same markdown the file uses: `## Goal`, `## Plan`, and so on.
+ * Only the sections present are returned, so a partial update leaves the rest alone.
+ * Plan lines become one step each. Headings that are not sections are an error,
+ * because silently dropping text is how a handoff loses what it was written for.
+ */
+export function sectionsFromMarkdown(text: string): HandoffSections {
+  const known = new Map<string, SectionKey>(SECTIONS.map(([key, heading]) => [heading.toLowerCase(), key]));
+  const out: Record<string, string | string[]> = {};
+  let key: SectionKey | null = null;
+  let lines: string[] = [];
+  const flush = (): void => {
+    if (!key) return;
+    const body = lines.join("\n").trim();
+    out[key] = key === "plan" ? body.split("\n").filter((l) => l.trim()).map(stripBullet) : body;
+  };
+  for (const line of text.replace(/\r\n/g, "\n").split("\n")) {
+    const match = /^##\s+(.+?)\s*$/.exec(line);
+    if (match) {
+      flush();
+      const found = known.get((match[1] ?? "").toLowerCase());
+      if (!found) {
+        throw new Error(`Unknown section "${match[1]}". Use: ${SECTIONS.map(([, h]) => h).join(", ")}.`);
+      }
+      key = found;
+      lines = [];
+    } else if (key) {
+      lines.push(line);
+    } else if (line.trim()) {
+      throw new Error("Put text under a heading such as `## Next step (exact)`.");
+    }
+  }
+  flush();
+  return out as HandoffSections;
+}
+
 /** Tick plan step `step` (1-based). Ticking a ticked step is a no-op. */
 export async function markStepDone(cwd: string, step: number): Promise<{ step: number; text: string; remaining: number; revision: number }> {
   guardRoot(cwd);
