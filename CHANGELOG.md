@@ -6,6 +6,7 @@
 
 - `agentbrief handoff init|show|check|archive` and MCP tools `get_handoff`, `write_handoff`, `mark_step_done`. The handoff is one Markdown file in `.brief/state/` with flat front matter; git facts are computed when it is shown, secrets are redacted on write, and a stale `expected_revision` is refused.
 - MCP resources `brief://project` and `brief://handoff`.
+- `agentbrief agent-hooks install|uninstall`: Claude Code `SessionStart` and `Stop` hooks for the handoff. Merged into existing settings, idempotent, and a no-op in a project with no handoff.
 
 ### Changed
 
@@ -14,6 +15,7 @@
 
 ### Fixed
 
+- Handoff git facts: a repository with no commits yet, and a first changed file that was modified (not new), were reported wrongly.
 - `eval` estimated tokens with a fixed `/ 4`. It now uses `chars_per_token`, like `check`.
 
 ## 0.4.0

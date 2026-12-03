@@ -12,6 +12,7 @@ import { checkBrief } from "./check.js";
 import { compileBrief } from "./compile.js";
 import { evalBrief } from "./eval.js";
 import { installHook, uninstallHook, writeCiWorkflow, type HookMode } from "./hook.js";
+import { installClaudeHooks, sessionStartOutput, stopOutput, uninstallClaudeHooks } from "./agent-hooks.js";
 import { archiveHandoff, checkHandoff, initHandoff, readHandoff, renderHandoff } from "./handoff.js";
 import { initBrief } from "./init.js";
 import { serveMcp } from "./mcp.js";
@@ -36,6 +37,7 @@ Usage
   agentbrief capture [--global] [--project] [--include-outside]
   agentbrief hook <install|uninstall|ci> [--mode check|compile] [--force]
   agentbrief handoff <init|show|check|archive> [--task <goal>] [--tool <name>] [--json]
+  agentbrief agent-hooks <install|uninstall> [--local]
   agentbrief mcp
   agentbrief sync [--remote <git-url>]
   agentbrief propose --title <text> (--body <text> | --body-file <path>) [--layer personal|stack|project] [--file <path>] [--action append|prepend]
@@ -79,6 +81,7 @@ async function main(): Promise<void> {
       task: { type: "string" },
       mode: { type: "string" },
       tool: { type: "string" },
+      local: { type: "boolean", default: false },
       json: { type: "boolean", default: false },
       "include-outside": { type: "boolean", default: false },
     },
@@ -212,6 +215,39 @@ async function main(): Promise<void> {
         return;
       }
       throw new Error(`Unknown handoff subcommand "${sub}". Use init, show, check, or archive.`);
+    }
+    case "agent-hooks": {
+      const sub = positionals[1] ?? "install";
+      if (sub !== "install" && sub !== "uninstall") throw new Error(`Unknown agent-hooks subcommand "${sub}". Use install or uninstall.`);
+      const res = sub === "install" ? await installClaudeHooks(cwd, values.local) : await uninstallClaudeHooks(cwd, values.local);
+      console.log(`${res.action.padEnd(9, " ")} ${res.file}`);
+      if (res.backup) console.log(`backup    ${res.backup}`);
+      if (sub === "install" && res.action !== "unchanged") {
+        console.log("Claude Code now loads the handoff at session start and asks for an update before it stops. Both do nothing until `agentbrief handoff init`.");
+      }
+      return;
+    }
+    case "agent-hook": {
+      // Called by Claude Code, never by hand. Must not fail loudly or block the session.
+      const which = positionals[1];
+      let stdinJson: { cwd?: unknown; stop_hook_active?: unknown } = {};
+      if (!input.isTTY) {
+        const chunks: Buffer[] = [];
+        for await (const chunk of input) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+        try {
+          stdinJson = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as typeof stdinJson;
+        } catch {
+          stdinJson = {};
+        }
+      }
+      const where = typeof stdinJson.cwd === "string" && stdinJson.cwd ? stdinJson.cwd : cwd;
+      try {
+        const out = which === "session-start" ? await sessionStartOutput(where) : which === "stop" ? await stopOutput(where, stdinJson) : null;
+        if (out) process.stdout.write(`${out}\n`);
+      } catch (error) {
+        console.error(`agentbrief hook: ${error instanceof Error ? error.message : "failed"}`);
+      }
+      return;
     }
     case "mcp": {
       await serveMcp({ ...base, version: pkg.version });
