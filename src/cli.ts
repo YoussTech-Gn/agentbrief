@@ -12,6 +12,7 @@ import { checkBrief } from "./check.js";
 import { compileBrief } from "./compile.js";
 import { evalBrief } from "./eval.js";
 import { installHook, uninstallHook, writeCiWorkflow, type HookMode } from "./hook.js";
+import { archiveHandoff, checkHandoff, initHandoff, readHandoff, renderHandoff } from "./handoff.js";
 import { initBrief } from "./init.js";
 import { serveMcp } from "./mcp.js";
 import { checkFailed, formatCheck, formatCompile } from "./print.js";
@@ -34,6 +35,7 @@ Usage
   agentbrief check [--global] [--project] [--strict] [--variant short|full]
   agentbrief capture [--global] [--project] [--include-outside]
   agentbrief hook <install|uninstall|ci> [--mode check|compile] [--force]
+  agentbrief handoff <init|show|check|archive> [--task <goal>] [--tool <name>] [--json]
   agentbrief mcp
   agentbrief sync [--remote <git-url>]
   agentbrief propose --title <text> (--body <text> | --body-file <path>) [--layer personal|stack|project] [--file <path>] [--action append|prepend]
@@ -76,6 +78,8 @@ async function main(): Promise<void> {
       remote: { type: "string" },
       task: { type: "string" },
       mode: { type: "string" },
+      tool: { type: "string" },
+      json: { type: "boolean", default: false },
       "include-outside": { type: "boolean", default: false },
     },
   });
@@ -177,6 +181,37 @@ async function main(): Promise<void> {
         return;
       }
       throw new Error(`Unknown hook subcommand "${sub}". Use install, uninstall, or ci.`);
+    }
+    case "handoff": {
+      const sub = positionals[1] ?? "show";
+      if (sub === "init") {
+        const res = await initHandoff(cwd, values.task ?? "", values.tool);
+        console.log(`created  ${res.file}`);
+        console.log("Add .brief/state/ to .gitignore unless you want to commit handoffs.");
+        return;
+      }
+      if (sub === "show") {
+        if (values.json) {
+          const doc = await readHandoff(cwd);
+          if (!doc) throw new Error("No handoff yet. Run `agentbrief handoff init --task \"<goal>\"`.");
+          console.log(JSON.stringify(doc, null, 2));
+        } else {
+          process.stdout.write(await renderHandoff(cwd));
+        }
+        return;
+      }
+      if (sub === "check") {
+        const problems = await checkHandoff(cwd);
+        for (const p of problems) console.log(`${p.level.padEnd(8, " ")} ${p.message}`);
+        if (problems.length === 0) console.log("ok       handoff looks well formed.");
+        if (problems.some((p) => p.level === "error")) process.exitCode = 1;
+        return;
+      }
+      if (sub === "archive") {
+        console.log(`archived ${await archiveHandoff(cwd)}`);
+        return;
+      }
+      throw new Error(`Unknown handoff subcommand "${sub}". Use init, show, check, or archive.`);
     }
     case "mcp": {
       await serveMcp({ ...base, version: pkg.version });

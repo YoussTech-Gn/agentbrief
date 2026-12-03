@@ -4,7 +4,7 @@ import { compileBrief } from "./compile.js";
 import { formatCompile } from "./print.js";
 import type { CompileOptions } from "./types.js";
 
-/** Recompile when a source layer changes. Ignores manifests, backups, and the inbox. */
+/** Recompile when a source layer changes. Ignores manifests, backups, the inbox, and handoff state. */
 export function watchBrief(options: CompileOptions, log: (line: string) => void): () => void {
   let timer: NodeJS.Timeout | undefined;
   const run = (): void => {
@@ -15,7 +15,7 @@ export function watchBrief(options: CompileOptions, log: (line: string) => void)
   const schedule = (filename: string | null): void => {
     if (!filename) return;
     const name = filename.replace(/\\/g, "/");
-    if (name.includes("backups") || name.includes("inbox") || name.endsWith("manifest.json") || name.endsWith(".tmp")) {
+    if (name.includes("backups") || name.includes("inbox") || name.startsWith("state/") || name === "state" || name.endsWith("manifest.json") || name.endsWith(".tmp")) {
       return;
     }
     if (timer) clearTimeout(timer);

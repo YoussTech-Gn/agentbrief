@@ -120,7 +120,8 @@ Global tool files never include the project layer. Project files are selected li
 | `agentbrief check` | Exit 1 when a generated file is missing, stale, or hand-edited, or when a declared command, path, package manager, or framework does not match the repo. Budget and overlap problems are warnings unless you pass `--strict`. |
 | `agentbrief capture` | Inspect compiled files for edits made by hand or by tool memory (e.g. Claude auto-memory, Gemini `/memory add`) and turn added lines into pending inbox proposals. Pass `--include-outside` to also capture text outside markers. |
 | `agentbrief hook` | `agentbrief hook install [--mode check|compile]` installs an idempotent git `pre-commit` hook that fails the commit when the command fails. It follows `core.hooksPath` (husky) and works in worktrees. Compile mode runs `agentbrief compile --project --stage`, which `git add`s the files it regenerated. `agentbrief hook uninstall` removes it; `agentbrief hook ci` writes `.github/workflows/agentbrief.yml`, pinned to the installed version. |
-| `agentbrief mcp` | Start a zero-dependency stdio MCP server exposing `get_brief`, `get_rules_for_path`, `propose_rule`, `list_proposals`, and `check_brief` to MCP-compatible coding agents. |
+| `agentbrief mcp` | Start a zero-dependency stdio MCP server exposing `get_brief`, `get_rules_for_path`, `propose_rule`, `list_proposals`, `check_brief`, and the handoff tools below to MCP-compatible coding agents. It also serves `brief://project` and `brief://handoff` as resources. |
+| `agentbrief handoff` | `init --task "<goal>"`, `show [--json]`, `check`, `archive`. A work handoff in `.brief/state/handoff.md` that the next session reads. See [Handoff](#handoff). |
 | `agentbrief propose` | Append a suggestion to the inbox. Does not edit the source. |
 | `agentbrief review` | Accept or reject pending suggestions. `--accept <id>`, `--accept all`, `--reject <id>`. In a terminal with no flags, it asks one at a time. |
 | `agentbrief sync` | Commit the personal layer and, if it has a remote, pull with rebase and push. `--remote <url>` sets `origin`. |
@@ -173,6 +174,22 @@ Generated files carry a marker:
 Text outside the marker is yours. agentbrief will not delete it. The first time agentbrief sees a file it did not generate, it copies the original into `.brief/backups/` (or `~/.brief/backups/` for a global file) and leaves that text below the generated block. If you edit inside the marker, `agentbrief compile` refuses to overwrite it until you pass `--force`, which writes a backup first.
 
 Commit the project files agentbrief writes. The tools read those files, not `.brief/`. The personal layer stays in `~/.brief` and moves between machines with `agentbrief sync`.
+
+### Handoff
+
+A new session starts with no memory of the last one. A handoff is a short file the agent writes while it works, so the next session (the same tool or another) can pick up where it stopped.
+
+```bash
+agentbrief handoff init --task "Migrate auth to JWT"
+agentbrief handoff show      # what a new session should read first
+agentbrief handoff check     # flags a vague next step or a secret
+```
+
+The file is `.brief/state/handoff.md`. It is never compiled into `CLAUDE.md` or `AGENTS.md`, and `watch` ignores it. Add `.brief/state/` to `.gitignore` unless you want to commit handoffs. Agents use three MCP tools: `get_handoff`, `write_handoff` (updates only the sections it is given, and refuses if `expected_revision` is stale) and `mark_step_done`.
+
+Agents write what only they know: the goal, the plan, decisions and why, what was tried and failed, and the exact next step. The branch, commit, and changed files are computed from git every time the handoff is shown, so they never go stale. Anything that looks like a key or token is replaced with `[redacted]` before it is written.
+
+This only stores and serves the handoff. It does not make an agent write it: an agent reads it when told to, and often forgets to update it late in a long session. Nothing here launches or switches agents.
 
 ## Target matrix
 
