@@ -2,6 +2,16 @@ import { isScopedDoc } from "./scoped.js";
 import type { Composition, Scope, SourceDoc, Variant } from "./types.js";
 import { normalize } from "./util.js";
 
+const HANDOFF_RULE = [
+  "## Handoff",
+  "",
+  "This project keeps a task handoff in `.brief/state/handoff.md`.",
+  "",
+  "- Before you start, read it: the `get_handoff` tool, or `agentbrief handoff show`. Continue from its next step instead of starting over.",
+  "- After each finished step, update it: `mark_step_done` and `write_handoff`, or without MCP `agentbrief handoff step <n>` and `agentbrief handoff write`.",
+  "- Record decisions with the reason, and what you tried that failed. Do not paste secrets.",
+].join("\n");
+
 const DETAIL = "<!-- brief:detail -->";
 
 export interface RenderInput {
@@ -11,6 +21,8 @@ export interface RenderInput {
   personal: SourceDoc[];
   stacks: SourceDoc[];
   project: SourceDoc[];
+  /** True when the project keeps a handoff, so the brief tells agents to use it. */
+  handoff?: boolean;
 }
 
 /** Compose one markdown body from the selected layers. */
@@ -23,6 +35,7 @@ export function renderBrief(input: RenderInput): string {
     if (!body) continue;
     sections.add(withHeading(doc.title, body));
   }
+  if (input.handoff && input.scope === "project") sections.add(HANDOFF_RULE);
   return normalize([...parts, ...sections].join("\n\n"));
 }
 

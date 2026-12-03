@@ -121,7 +121,8 @@ Global tool files never include the project layer. Project files are selected li
 | `agentbrief capture` | Inspect compiled files for edits made by hand or by tool memory (e.g. Claude auto-memory, Gemini `/memory add`) and turn added lines into pending inbox proposals. Pass `--include-outside` to also capture text outside markers. |
 | `agentbrief hook` | `agentbrief hook install [--mode check|compile]` installs an idempotent git `pre-commit` hook that fails the commit when the command fails. It follows `core.hooksPath` (husky) and works in worktrees. Compile mode runs `agentbrief compile --project --stage`, which `git add`s the files it regenerated. `agentbrief hook uninstall` removes it; `agentbrief hook ci` writes `.github/workflows/agentbrief.yml`, pinned to the installed version. |
 | `agentbrief mcp` | Start a zero-dependency stdio MCP server exposing `get_brief`, `get_rules_for_path`, `propose_rule`, `list_proposals`, `check_brief`, and the handoff tools below to MCP-compatible coding agents. It also serves `brief://project` and `brief://handoff` as resources. |
-| `agentbrief handoff` | `init --task "<goal>"`, `show [--json]`, `check`, `archive`. A work handoff in `.brief/state/handoff.md` that the next session reads. See [Handoff](#handoff). |
+| `agentbrief handoff` | `init --task "<goal>"`, `show [--json]`, `check`, `archive`, `write`, `step <n>`. A work handoff in `.brief/state/handoff.md` that the next session reads. See [Handoff](#handoff). |
+| `agentbrief mcp-config` | `[claude] [cursor] [gemini] [codex]`. Writes the MCP entry each tool reads (`.mcp.json`, `.cursor/mcp.json`, `.gemini/settings.json`) and prints the one-time Codex command. Merges into existing files and never overwrites invalid JSON. |
 | `agentbrief agent-hooks` | `install [--local]` / `uninstall`. Adds Claude Code hooks to `.claude/settings.json` (or `settings.local.json`) that load the handoff at session start and ask the agent to update it before it stops. See [Handoff](#handoff). |
 | `agentbrief propose` | Append a suggestion to the inbox. Does not edit the source. |
 | `agentbrief review` | Accept or reject pending suggestions. `--accept <id>`, `--accept all`, `--reject <id>`. In a terminal with no flags, it asks one at a time. |
@@ -187,6 +188,8 @@ agentbrief handoff check     # flags a vague next step or a secret
 ```
 
 The file is `.brief/state/handoff.md`. It is never compiled into `CLAUDE.md` or `AGENTS.md`, and `watch` ignores it. Add `.brief/state/` to `.gitignore` unless you want to commit handoffs. Agents use three MCP tools: `get_handoff`, `write_handoff` (updates only the sections it is given, and refuses if `expected_revision` is stale) and `mark_step_done`.
+
+No MCP in your tool? `agentbrief handoff write` takes the same markdown sections (`## Plan`, `## Next step (exact)`, ...) on stdin or with `--file`, updates only the sections you give, and `agentbrief handoff step 2` ticks a plan line. Once a project has a handoff, `agentbrief compile` adds a short Handoff rule to its generated files telling every tool to read it first and update it after each step. Set the tools up with `agentbrief mcp-config`.
 
 Agents write what only they know: the goal, the plan, decisions and why, what was tried and failed, and the exact next step. The branch, commit, and changed files are computed from git every time the handoff is shown, so they never go stale. Anything that looks like a key or token is replaced with `[redacted]` before it is written.
 

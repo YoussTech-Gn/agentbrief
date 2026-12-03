@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { unlink } from "node:fs/promises";
 import path from "node:path";
 import { applyProfile, budgetFor } from "./config.js";
 import { detectProject } from "./detect.js";
+import { handoffPath } from "./handoff.js";
 import { isGlobalStack, loadLayers, type LayerSet } from "./layers.js";
 import { assemble, hashInner, parseRegion, PRESERVED_NOTE, renderBlock } from "./markers.js";
 import { renderBrief, applyVariant } from "./render.js";
@@ -146,6 +148,7 @@ export async function planCompilation(options: CompileOptions): Promise<Plan> {
       personal: scope === "global" || config.composition === "full" ? layers.personal : [],
       stacks: stackDocs,
       project: scope === "project" ? layers.project : [],
+      handoff: scope === "project" && existsSync(handoffPath(options.cwd)),
     });
     for (const spec of TARGETS) {
       if (!config.targets[spec.id]) continue;

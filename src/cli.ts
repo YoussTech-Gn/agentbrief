@@ -13,7 +13,8 @@ import { compileBrief } from "./compile.js";
 import { evalBrief } from "./eval.js";
 import { installHook, uninstallHook, writeCiWorkflow, type HookMode } from "./hook.js";
 import { installClaudeHooks, sessionStartOutput, stopOutput, uninstallClaudeHooks } from "./agent-hooks.js";
-import { archiveHandoff, checkHandoff, initHandoff, readHandoff, renderHandoff } from "./handoff.js";
+import { archiveHandoff, checkHandoff, initHandoff, markStepDone, readHandoff, renderHandoff, sectionsFromMarkdown, writeHandoff } from "./handoff.js";
+import { CODEX_COMMAND, writeMcpConfig } from "./mcp-config.js";
 import { initBrief } from "./init.js";
 import { serveMcp } from "./mcp.js";
 import { checkFailed, formatCheck, formatCompile } from "./print.js";
@@ -37,6 +38,9 @@ Usage
   agentbrief capture [--global] [--project] [--include-outside]
   agentbrief hook <install|uninstall|ci> [--mode check|compile] [--force]
   agentbrief handoff <init|show|check|archive> [--task <goal>] [--tool <name>] [--json]
+  agentbrief handoff write [--file <path>] [--status <status>] [--tool <name>] [--expected-revision <n>]   (reads stdin when no --file)
+  agentbrief handoff step <number>
+  agentbrief mcp-config [claude|cursor|gemini|codex ...]
   agentbrief agent-hooks <install|uninstall> [--local]
   agentbrief mcp
   agentbrief sync [--remote <git-url>]
@@ -48,6 +52,13 @@ Usage
 The personal layer lives in ~/.brief (override with BRIEF_HOME). The project layer lives in .brief/.
 Generated files are marked with brief:generated. Hand-written text outside those markers is kept.
 `;
+
+async function readStdin(): Promise<string> {
+  if (input.isTTY) throw new Error("Pipe the handoff markdown in, or pass --file <path>.");
+  const chunks: Buffer[] = [];
+  for await (const chunk of input) chunks.push(Buffer.from(chunk));
+  return Buffer.concat(chunks).toString("utf8");
+}
 
 async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
@@ -81,6 +92,8 @@ async function main(): Promise<void> {
       task: { type: "string" },
       mode: { type: "string" },
       tool: { type: "string" },
+      status: { type: "string" },
+      "expected-revision": { type: "string" },
       local: { type: "boolean", default: false },
       json: { type: "boolean", default: false },
       "include-outside": { type: "boolean", default: false },
@@ -191,6 +204,7 @@ async function main(): Promise<void> {
         const res = await initHandoff(cwd, values.task ?? "", values.tool);
         console.log(`created  ${res.file}`);
         console.log("Add .brief/state/ to .gitignore unless you want to commit handoffs.");
+        console.log("Run `agentbrief compile` so the generated brief tells every tool to read and update it.");
         return;
       }
       if (sub === "show") {
@@ -210,11 +224,49 @@ async function main(): Promise<void> {
         if (problems.some((p) => p.level === "error")) process.exitCode = 1;
         return;
       }
+      if (sub === "write") {
+        const text = values.file ? await readText(path.resolve(cwd, values.file)) : await readStdin();
+        if (text === null) throw new Error(`Cannot read ${values.file}.`);
+        const sections = text.trim() ? sectionsFromMarkdown(text) : {};
+        if (Object.keys(sections).length === 0 && !values.status) {
+          throw new Error("Nothing to write. Pass sections as markdown on stdin or with --file, or pass --status.");
+        }
+        const expected = values["expected-revision"];
+        if (expected !== undefined && !/^\d+$/.test(expected)) throw new Error("--expected-revision must be a whole number.");
+        const res = await writeHandoff(cwd, {
+          sections,
+          ...(values.status ? { status: values.status } : {}),
+          ...(values.tool ? { tool: values.tool } : {}),
+          ...(expected !== undefined ? { expectedRevision: Number(expected) } : {}),
+        });
+        console.log(`wrote    ${res.file} (revision ${res.revision}, ${res.status})`);
+        if (res.redactions > 0) console.log(`redacted ${res.redactions} secret-like value(s).`);
+        for (const w of res.warnings) console.log(`warning  ${w}`);
+        return;
+      }
+      if (sub === "step") {
+        const n = positionals[2] ?? "";
+        if (!/^\d+$/.test(n)) throw new Error("Usage: agentbrief handoff step <number>");
+        const res = await markStepDone(cwd, Number(n));
+        console.log(`done     step ${res.step}: ${res.text} (${res.remaining} left, revision ${res.revision})`);
+        return;
+      }
       if (sub === "archive") {
         console.log(`archived ${await archiveHandoff(cwd)}`);
         return;
       }
-      throw new Error(`Unknown handoff subcommand "${sub}". Use init, show, check, or archive.`);
+      throw new Error(`Unknown handoff subcommand "${sub}". Use init, show, check, write, step, or archive.`);
+    }
+    case "mcp-config": {
+      const only = positionals.slice(1);
+      for (const r of await writeMcpConfig(cwd, only)) {
+        console.log(`${r.action.padEnd(9, " ")}${path.relative(cwd, r.file)}`);
+      }
+      if (only.length === 0 || only.includes("codex")) {
+        console.log(`codex    run once: ${CODEX_COMMAND}`);
+      }
+      console.log("Restart the tool, then approve the agentbrief server if it asks.");
+      return;
     }
     case "agent-hooks": {
       const sub = positionals[1] ?? "install";
