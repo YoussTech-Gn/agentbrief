@@ -122,6 +122,7 @@ Global tool files never include the project layer. Project files are selected li
 | `agentbrief hook` | `agentbrief hook install [--mode check|compile]` installs an idempotent git `pre-commit` hook that fails the commit when the command fails. It follows `core.hooksPath` (husky) and works in worktrees. Compile mode runs `agentbrief compile --project --stage`, which `git add`s the files it regenerated. `agentbrief hook uninstall` removes it; `agentbrief hook ci` writes `.github/workflows/agentbrief.yml`, pinned to the installed version. |
 | `agentbrief mcp` | Start a zero-dependency stdio MCP server exposing `get_brief`, `get_rules_for_path`, `propose_rule`, `list_proposals`, `check_brief`, and the handoff tools below to MCP-compatible coding agents. It also serves `brief://project` and `brief://handoff` as resources. |
 | `agentbrief handoff` | `init --task "<goal>"`, `show [--json]`, `check`, `archive`. A work handoff in `.brief/state/handoff.md` that the next session reads. See [Handoff](#handoff). |
+| `agentbrief agent-hooks` | `install [--local]` / `uninstall`. Adds Claude Code hooks to `.claude/settings.json` (or `settings.local.json`) that load the handoff at session start and ask the agent to update it before it stops. See [Handoff](#handoff). |
 | `agentbrief propose` | Append a suggestion to the inbox. Does not edit the source. |
 | `agentbrief review` | Accept or reject pending suggestions. `--accept <id>`, `--accept all`, `--reject <id>`. In a terminal with no flags, it asks one at a time. |
 | `agentbrief sync` | Commit the personal layer and, if it has a remote, pull with rebase and push. `--remote <url>` sets `origin`. |
@@ -189,7 +190,20 @@ The file is `.brief/state/handoff.md`. It is never compiled into `CLAUDE.md` or 
 
 Agents write what only they know: the goal, the plan, decisions and why, what was tried and failed, and the exact next step. The branch, commit, and changed files are computed from git every time the handoff is shown, so they never go stale. Anything that looks like a key or token is replaced with `[redacted]` before it is written.
 
-This only stores and serves the handoff. It does not make an agent write it: an agent reads it when told to, and often forgets to update it late in a long session. Nothing here launches or switches agents.
+### Claude Code hooks
+
+```bash
+agentbrief agent-hooks install          # or --local for settings.local.json
+```
+
+This adds two hooks to `.claude/settings.json`, merged into whatever is already there (a backup goes to `.brief/backups/`, and invalid JSON is refused rather than overwritten):
+
+- **SessionStart** (`startup`, `resume`, `compact`) puts the handoff in the new session's context.
+- **Stop** blocks once, only when files changed after the handoff was last written, and asks the agent to call `write_handoff`. It never blocks twice in a row, and never when the status is `done` or `blocked`.
+
+Both do nothing in a project with no handoff file. `agent-hooks uninstall` removes only the entries agentbrief added. The hooks call `agentbrief agent-hook ...`, so `agentbrief` must be on your `PATH`.
+
+Not included: blocking compaction and handing off at a context percentage. Neither is verified against current Claude Code behaviour. Codex and Gemini read the handoff through the MCP tools, but have no hooks installed. Nothing here launches or switches agents.
 
 ## Target matrix
 

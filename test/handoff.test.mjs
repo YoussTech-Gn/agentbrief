@@ -56,11 +56,17 @@ test("rendered handoff carries git facts and the state folder stays out of compi
     await write(path.join(ws.cwd, ".brief", "brief.toml"), 'version = 1\n');
     await write(path.join(ws.cwd, ".brief", "project.md"), "# Project\n\nUse tabs.\n");
     await write(path.join(ws.cwd, "src.txt"), "x\n");
+    // A tracked file modified in the work tree starts its status line with a space.
+    await write(path.join(ws.cwd, "a-tracked.txt"), "a\n");
+    execFileSync("git", ["add", "a-tracked.txt"], { cwd: ws.cwd });
+    execFileSync("git", ["-c", "user.email=a@b.c", "-c", "user.name=t", "commit", "-qm", "add"], { cwd: ws.cwd });
+    await write(path.join(ws.cwd, "a-tracked.txt"), "b\n");
     await initHandoff(ws.cwd, "Do the thing");
     await writeHandoff(ws.cwd, { sections: { next_step: "Edit src.txt" } });
     const text = await renderHandoff(ws.cwd);
     assert.match(text, /Branch: .* at [0-9a-f]+/);
     assert.match(text, /src\.txt/);
+    assert.match(text, / {2}- a-tracked\.txt/);
     assert.doesNotMatch(text, /\.brief\/state/);
     await compileBrief(compileOptions(ws, { scopes: ["project"] }));
     assert.doesNotMatch(await read(path.join(ws.cwd, "AGENTS.md")), /Do the thing/);

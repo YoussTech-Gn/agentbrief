@@ -269,17 +269,21 @@ export async function archiveHandoff(cwd: string): Promise<string> {
 }
 
 export function gitFacts(cwd: string): GitFacts {
-  const git = (args: string[]): string | null => {
+  const git = (args: string[], trim = true): string | null => {
     try {
-      return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+      const out = execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+      // Porcelain lines start with a meaningful space (" M file"); trimming would eat it.
+      return trim ? out.trim() : out;
     } catch {
       return null;
     }
   };
-  const branch = git(["rev-parse", "--abbrev-ref", "HEAD"]);
-  if (branch === null) return { branch: null, head: null, changedFiles: [], moreChanged: 0 };
+  if (git(["rev-parse", "--is-inside-work-tree"]) !== "true") return { branch: null, head: null, changedFiles: [], moreChanged: 0 };
+  // A repository with no commits yet has a branch name but no HEAD.
+  const branch = git(["symbolic-ref", "--short", "HEAD"]) ?? git(["rev-parse", "--abbrev-ref", "HEAD"]) ?? "(detached)";
   const head = git(["rev-parse", "--short", "HEAD"]);
-  const status = (git(["status", "--porcelain"]) ?? "").split("\n").filter(Boolean);
+  // -uall lists files inside untracked folders instead of just the folder.
+  const status = (git(["status", "--porcelain", "-uall"], false) ?? "").split("\n").filter(Boolean);
   // Our own state folder changes on every write; it is not the user's work.
   const files = status.map((line) => line.slice(3).trim()).filter((f) => !f.startsWith(".brief/state/"));
   return { branch, head, changedFiles: files.slice(0, 30), moreChanged: Math.max(0, files.length - 30) };
