@@ -1,7 +1,7 @@
 import path from "node:path";
 import { planCompilation } from "./compile.js";
 import type { CompileOptions } from "./types.js";
-import { readText, stamp, writeText } from "./util.js";
+import { estimateTokens, readText, stamp, writeText } from "./util.js";
 
 const DEFAULT_TASK = `# Task
 
@@ -25,18 +25,22 @@ export async function evalBrief(options: CompileOptions & { task?: string; outDi
   const taskPath = options.task;
   const task = taskPath ? ((await readText(taskPath)) ?? DEFAULT_TASK) : DEFAULT_TASK;
   let withBrief = task.trim();
-  let withTokens = Math.ceil(withBrief.length / 4);
+  // Same estimate `check` uses. A repo with no brief falls back to the default.
+  let charsPerToken = 4;
+  let briefTokens = 0;
   try {
     const planned = await planCompilation({ ...options, scopes: options.scopes ?? ["project"] });
+    charsPerToken = planned.config.charsPerToken;
     const project = planned.plans.find((plan) => plan.scope === "project" && plan.target === "agents") ?? planned.plans[0];
     if (project) {
       withBrief = `${task.trim()}\n\n---\n\n${project.inner}`;
-      withTokens = project.tokens + Math.ceil(task.length / 4);
+      briefTokens = project.tokens;
     }
   } catch {
     /* A repo with no brief still produces a comparable pair. */
   }
-  const withoutTokens = Math.max(1, Math.ceil(task.trim().length / 4));
+  const withoutTokens = estimateTokens(task.trim(), charsPerToken);
+  const withTokens = withoutTokens + briefTokens;
   const result = {
     stub: true as const,
     note: "This harness does not call a model. model_output is null on both arms. Wire a runner yourself if you want scores; brief only records the prompts and token estimates.",

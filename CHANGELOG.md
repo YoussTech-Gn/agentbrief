@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `agentbrief handoff init|show|check|archive` and MCP tools `get_handoff`, `write_handoff`, `mark_step_done`. The handoff is one Markdown file in `.brief/state/` with flat front matter; git facts are computed when it is shown, secrets are redacted on write, and a stale `expected_revision` is refused.
+- MCP resources `brief://project` and `brief://handoff`.
+
+### Changed
+
+- MCP `initialize` answers with the client's protocol version when it is `2025-06-18`, `2025-03-26` or `2024-11-05`, and `2025-06-18` otherwise. It used to always say `2024-11-05`.
+- `watch` ignores `.brief/state/`.
+
+### Fixed
+
+- `eval` estimated tokens with a fixed `/ 4`. It now uses `chars_per_token`, like `check`.
+
 ## 0.4.0
 
 The README quick start now works on a TypeScript repository, and `check` stops blocking commits over text that is not a real problem.

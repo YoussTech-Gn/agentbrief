@@ -4,6 +4,7 @@ import { planCompilation } from "./compile.js";
 import { loadLayers } from "./layers.js";
 import { listPending, proposeChange } from "./proposals.js";
 import { applyVariant } from "./render.js";
+import { markStepDone, renderHandoff, writeHandoff, type HandoffSections } from "./handoff.js";
 import { rulesForPath, scopedGlobs } from "./scoped.js";
 import type { CompileOptions, LayerName, Scope, Variant } from "./types.js";
 
@@ -24,6 +25,24 @@ export interface JsonRpcResponse {
   result?: unknown;
   error?: { code: number; message: string };
 }
+
+/** Newest first. The server answers with the client's version when it knows it. */
+const SUPPORTED_PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
+
+const RESOURCES = [
+  {
+    uri: "brief://project",
+    name: "Project brief",
+    description: "The compiled project brief.",
+    mimeType: "text/markdown",
+  },
+  {
+    uri: "brief://handoff",
+    name: "Handoff",
+    description: "The current work handoff, with facts computed from git.",
+    mimeType: "text/markdown",
+  },
+];
 
 const TOOLS = [
   {
@@ -87,6 +106,40 @@ const TOOLS = [
       },
     },
   },
+  {
+    name: "get_handoff",
+    description:
+      "Return the current work handoff (goal, plan, decisions, what failed, next step) plus facts computed from git. Read it first when resuming work.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "write_handoff",
+    description:
+      "Update the handoff. Only the sections you pass change. Write what only you know: decisions and why, what you tried and failed, the exact next step. Git facts are computed for you.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        goal: { type: "string" },
+        plan: { type: "array", items: { type: "string" }, description: "Steps, in order. Replaces the plan." },
+        decisions: { type: "string" },
+        tried_failed: { type: "string" },
+        next_step: { type: "string", description: "The exact next action, with a file path or command." },
+        open_questions: { type: "string" },
+        status: { type: "string", enum: ["in_progress", "ready_for_handoff", "done", "blocked"] },
+        tool: { type: "string", description: "Which agent is writing, for example claude or codex." },
+        expected_revision: { type: "number", description: "Reject the write if the handoff changed since you read it." },
+      },
+    },
+  },
+  {
+    name: "mark_step_done",
+    description: "Tick one plan step as done, by its 1-based number.",
+    inputSchema: {
+      type: "object",
+      required: ["step"],
+      properties: { step: { type: "number" } },
+    },
+  },
 ];
 
 /** Handle a single JSON-RPC 2.0 MCP request. Returns null for notifications. */
@@ -107,8 +160,8 @@ export async function handleMcpRequest(
         jsonrpc: "2.0",
         id,
         result: {
-          protocolVersion: "2024-11-05",
-          capabilities: { tools: {} },
+          protocolVersion: negotiateProtocol(req.params?.["protocolVersion"]),
+          capabilities: { tools: {}, resources: {} },
           serverInfo: { name: "agentbrief", version: ctx.version },
         },
       };
@@ -120,6 +173,20 @@ export async function handleMcpRequest(
 
     if (req.method === "tools/list") {
       return { jsonrpc: "2.0", id, result: { tools: TOOLS } };
+    }
+
+    if (req.method === "resources/list") {
+      return { jsonrpc: "2.0", id, result: { resources: RESOURCES } };
+    }
+
+    if (req.method === "resources/read") {
+      const uri = typeof req.params?.["uri"] === "string" ? req.params["uri"] : "";
+      const text = await readResource(uri, ctx);
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: { contents: [{ uri, mimeType: "text/markdown", text }] },
+      };
     }
 
     if (req.method === "tools/call") {
@@ -185,6 +252,18 @@ export async function serveMcp(ctx: McpContext): Promise<void> {
       process.stdout.write(`${JSON.stringify(res)}\n`);
     }
   }
+}
+
+function negotiateProtocol(requested: unknown): string {
+  return typeof requested === "string" && SUPPORTED_PROTOCOLS.includes(requested)
+    ? requested
+    : (SUPPORTED_PROTOCOLS[0] as string);
+}
+
+async function readResource(uri: string, ctx: McpContext): Promise<string> {
+  if (uri === "brief://project") return callTool("get_brief", {}, ctx);
+  if (uri === "brief://handoff") return callTool("get_handoff", {}, ctx);
+  throw new Error(`Unknown resource: ${uri}`);
 }
 
 async function callTool(
@@ -277,6 +356,27 @@ async function callTool(
       const strict = Boolean(args["strict"]);
       const report = await checkBrief({ ...ctx, scopes, strict });
       return JSON.stringify(report, null, 2);
+    }
+    case "get_handoff":
+      return renderHandoff(ctx.cwd);
+    case "write_handoff": {
+      const sections: HandoffSections = {};
+      for (const key of ["goal", "decisions", "tried_failed", "next_step", "open_questions"] as const) {
+        if (typeof args[key] === "string") sections[key] = args[key];
+      }
+      const plan = args["plan"];
+      if (Array.isArray(plan)) sections.plan = plan.filter((item): item is string => typeof item === "string");
+      const result = await writeHandoff(ctx.cwd, {
+        sections,
+        status: typeof args["status"] === "string" ? args["status"] : undefined,
+        tool: typeof args["tool"] === "string" ? args["tool"] : undefined,
+        expectedRevision: typeof args["expected_revision"] === "number" ? args["expected_revision"] : undefined,
+      });
+      return JSON.stringify(result, null, 2);
+    }
+    case "mark_step_done": {
+      const step = typeof args["step"] === "number" ? args["step"] : Number.NaN;
+      return JSON.stringify(await markStepDone(ctx.cwd, step), null, 2);
     }
     default:
       throw new Error(`Unknown tool: ${name}`);
