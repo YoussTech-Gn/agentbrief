@@ -193,6 +193,10 @@ No MCP in your tool? `agentbrief handoff write` takes the same markdown sections
 
 Agents write what only they know: the goal, the plan, decisions and why, what was tried and failed, and the exact next step. The branch, commit, and changed files are computed from git every time the handoff is shown, so they never go stale. Anything that looks like a key or token is replaced with `[redacted]` before it is written.
 
+#### What has been tested
+
+One small task (a login page, then a forgot-password page, a Google sign-in page, a contact form with tests, and an about page) was passed by hand between Claude Code, Codex, Gemini CLI and Cursor on Windows. Each tool read the handoff, did its part, ticked the plan and left an exact next step, and the next tool continued from it. This was a manual run of one task, not an automated test, so treat it as evidence that the idea works, not a guarantee. Not yet tested: a long task where the context fills up, and macOS or Linux by hand. The code itself is covered by the automated tests on Linux, macOS and Windows.
+
 ### Claude Code hooks
 
 ```bash
