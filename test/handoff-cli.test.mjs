@@ -95,6 +95,7 @@ test("compiled brief mentions the handoff only when the project has one", async 
     const agents = await read(path.join(ws.cwd, "AGENTS.md"));
     assert.match(agents, /## Handoff/);
     assert.match(agents, /agentbrief handoff write/);
+    assert.match(agents, /handoff archive/);
   } finally {
     await ws.cleanup();
   }
