@@ -9,6 +9,7 @@ const HANDOFF_RULE = [
   "",
   "- Before you start, read it: the `get_handoff` tool, or `agentbrief handoff show`. Continue from its next step instead of starting over.",
   "- After each finished step, update it: `mark_step_done` and `write_handoff`, or without MCP `agentbrief handoff step <n>` and `agentbrief handoff write`.",
+  "- If its status is `done` and your task is a different one, run `agentbrief handoff archive`, then `agentbrief handoff init --task \"<goal>\"`, so the new task gets its own handoff.",
   "- Record decisions with the reason, and what you tried that failed. Do not paste secrets.",
 ].join("\n");
 
