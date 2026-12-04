@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 - 2026-12-04
+
+A work handoff that moves between Claude Code, Codex, Gemini CLI and Cursor, checked by hand across all four on one task.
 
 ### Added
 
